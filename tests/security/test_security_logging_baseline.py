@@ -95,10 +95,6 @@ def test_t03_malformed_gesture_generates_security_log(caplog):
     require_event(caplog, "malformed_event")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOG01: raw exception messages may leak into logging",
-)
 def test_t05_exception_secrets_are_not_logged(caplog):
     """T05: Security logs must not expose untrusted exception text."""
     secret = "SYNTHETIC_SECRET_DO_NOT_LOG"

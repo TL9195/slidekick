@@ -100,9 +100,17 @@ class SessionCoordinator:
 
         try:
             result = self.gestures.handle_event(dict(event))
+
         except Exception as exc:
-            self.last_error = f"Presentation command failed: {exc}"
-            logger.exception(self.last_error)
+            self.last_error = "Presentation command failed"
+
+            log_security_event(
+                event_type="native_execution_failed",
+                component="session_coordinator",
+                severity="ERROR",
+                outcome="failed",
+            )
+
             raise PresentationCommandError(self.last_error) from exc
         if result is not True:
             self.last_error = f"Presentation command was not executed for {gesture}"

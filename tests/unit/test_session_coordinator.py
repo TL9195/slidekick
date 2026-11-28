@@ -90,7 +90,7 @@ def test_adapter_error_is_surfaceable_and_recovers():
     coordinator, adapter = create_coordinator()
     coordinator.start()
     adapter.fail = True
-    with pytest.raises(PresentationCommandError, match="keyboard unavailable"):
+    with pytest.raises(PresentationCommandError, match="Presentation command failed"):
         coordinator.handle_event(swipe())
     assert coordinator.last_error
     adapter.fail = False
