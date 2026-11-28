@@ -1,19 +1,127 @@
-"""R04 HTTP adapter for the *proposed* R03 training interface.
+"""R04 training orchestration client for SlideKick.
 
-Endpoint names are provisional until R03/R04 agree on the transport contract.
-This client does not execute Model Maker or mark a candidate model active.
+Supports both:
+1. Direct invocation of R03's local/WSL training runner and evaluation/activation
+   pipeline (`run_local_training_job`, `run_evaluated_pipeline`).
+2. HTTP requests against a standalone R03 training service when configured.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
 from uuid import uuid4
 
 import requests
+
+from .recognition.model_acceptance import AcceptanceCriteria
+from .recognition.training_job import TrainingJob
+from .recognition.training_pipeline import run_training_pipeline
+from .recognition.training_runner import TrainingRunResult, run_repo_wsl_training_job
 
 
 class TrainingJobClient:
     def __init__(self, ml_service_url: str = "http://127.0.0.1:5005"):
         self.ml_service_url = ml_service_url.rstrip("/")
+
+    def run_local_training_job(
+        self,
+        profile_id: str,
+        dataset_dir: str | Path,
+        export_dir: str | Path,
+        *,
+        job_id: str | None = None,
+        manifest_path: str | Path | None = None,
+        runner: Callable[[TrainingJob, Path | None], TrainingRunResult] | None = None,
+    ) -> dict:
+        """Execute a TrainingJob via Diego's WSL training runner and return status."""
+        resolved_job_id = job_id or f"job_{uuid4().hex[:12]}"
+        job = TrainingJob(
+            job_id=resolved_job_id,
+            profile_id=profile_id,
+            dataset_dir=Path(dataset_dir),
+            export_dir=Path(export_dir),
+        )
+        resolved_manifest = Path(manifest_path) if manifest_path is not None else None
+        execute = runner or run_repo_wsl_training_job
+
+        try:
+            run_result = execute(job, resolved_manifest)
+        except (ValueError, RuntimeError, OSError) as exc:
+            return {
+                "status": "error",
+                "outcome": "failed",
+                "training_job_id": resolved_job_id,
+                "message": str(exc),
+            }
+
+        return {
+            "status": "success",
+            "outcome": "ready",
+            "training_job_id": run_result.job_id,
+            "profile_id": run_result.profile_id,
+            "artifact_ref": str(run_result.model_path),
+            "stdout": run_result.stdout,
+        }
+
+    def run_evaluated_pipeline(
+        self,
+        profile_id: str,
+        dataset_dir: str | Path,
+        export_dir: str | Path,
+        criteria: AcceptanceCriteria,
+        new_gesture: str,
+        existing_gestures: list[str],
+        active_path: str | Path,
+        backup_path: str | Path,
+        *,
+        job_id: str | None = None,
+        runner: Callable[[TrainingJob], TrainingRunResult] | None = None,
+    ) -> dict:
+        """Train, evaluate, check acceptance criteria, and activate if accepted."""
+        resolved_job_id = job_id or f"job_{uuid4().hex[:12]}"
+        job = TrainingJob(
+            job_id=resolved_job_id,
+            profile_id=profile_id,
+            dataset_dir=Path(dataset_dir),
+            export_dir=Path(export_dir),
+        )
+        effective_runner = runner or (
+            lambda target_job: run_repo_wsl_training_job(target_job)
+        )
+
+        try:
+            activated_path = run_training_pipeline(
+                job=job,
+                runner=effective_runner,
+                criteria=criteria,
+                new_gesture=new_gesture,
+                existing_gestures=existing_gestures,
+                active_path=Path(active_path),
+                backup_path=Path(backup_path),
+            )
+        except ValueError as exc:
+            return {
+                "status": "rejected",
+                "outcome": "rejected",
+                "training_job_id": resolved_job_id,
+                "message": str(exc),
+            }
+        except (RuntimeError, OSError) as exc:
+            return {
+                "status": "error",
+                "outcome": "failed",
+                "training_job_id": resolved_job_id,
+                "message": str(exc),
+            }
+
+        return {
+            "status": "success",
+            "outcome": "ready",
+            "training_job_id": resolved_job_id,
+            "profile_id": profile_id,
+            "active_model_path": str(activated_path),
+        }
 
     def _request(
         self, method: str, path: str, *, payload: dict | None = None, timeout: int = 10
