@@ -1,21 +1,18 @@
 """Dashboard HTTP API over a real SessionCoordinator with a fake adapter."""
 
-import json
-import time
-
-from slidekick.api_server import Backend, create_app
-from slidekick.gesture_command_controller import GestureCommandController
-from slidekick.session_coordinator import SessionCoordinator
-
 import base64
 import io
+import json
+import time
 from pathlib import Path
-from unittest.mock import Mock
 
 from PIL import Image
 
+from slidekick.api_server import Backend, create_app
 from slidekick.enrollment_manager import EnrollmentManager
+from slidekick.gesture_command_controller import GestureCommandController
 from slidekick.gesture_enrollment import EnrollmentSession
+from slidekick.session_coordinator import SessionCoordinator
 from slidekick.training_job_client import TrainingJobClient
 
 CALIBRATION = {

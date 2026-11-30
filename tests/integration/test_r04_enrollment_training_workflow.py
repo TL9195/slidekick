@@ -19,6 +19,7 @@ from slidekick.training_job_client import TrainingJobClient
 from slidekick.training_job_manager import TrainingJobManager
 from training.scripts.prepare_grouped_dataset import prepare_grouped_dataset
 
+
 def _jpeg_b64(color=(40, 160, 90)) -> str:
     buf = io.BytesIO()
     Image.new("RGB", (96, 96), color=color).save(buf, format="JPEG")
