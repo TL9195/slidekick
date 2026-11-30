@@ -38,7 +38,9 @@ class TrainingJobManager:
                 "profile_id": profile_id,
                 "dataset_dir": str(dataset_dir),
                 "export_dir": str(export_dir),
-                "manifest_path": str(manifest_path) if manifest_path is not None else None,
+                "manifest_path": str(manifest_path)
+                if manifest_path is not None
+                else None,
                 "stage": "queued",
                 "status": "queued",
                 "outcome": None,
@@ -105,9 +107,7 @@ class TrainingJobManager:
             if record is None:
                 raise KeyError(f"Unknown training job: {job_id}")
             if record["status"] != "queued":
-                raise ValueError(
-                    f"Cannot cancel job in status {record['status']!r}"
-                )
+                raise ValueError(f"Cannot cancel job in status {record['status']!r}")
             record["status"] = "cancelled"
             record["stage"] = "cancelled"
             record["outcome"] = "cancelled"

@@ -41,7 +41,9 @@ def test_manager_rejects_incomplete_completion_and_supports_cancellation(
     tmp_path: Path,
 ) -> None:
     manager = EnrollmentManager(tmp_path / "enrollments")
-    manager.create_session("profile_a", "enroll_partial", "peace_sign", target_per_stage=1)
+    manager.create_session(
+        "profile_a", "enroll_partial", "peace_sign", target_per_stage=1
+    )
     manager.submit_sample("enroll_partial", _make_jpeg_base64(), "neutral", "grp_0")
 
     with pytest.raises(ValueError, match="incomplete"):
@@ -63,7 +65,9 @@ def test_manager_rejects_duplicate_and_unsafe_ids(tmp_path: Path) -> None:
     manager.create_session("profile_a", "enroll_dup", "peace_sign", target_per_stage=1)
 
     with pytest.raises(ValueError, match="already exists"):
-        manager.create_session("profile_a", "enroll_dup", "peace_sign", target_per_stage=1)
+        manager.create_session(
+            "profile_a", "enroll_dup", "peace_sign", target_per_stage=1
+        )
 
     with pytest.raises(ValueError, match="Invalid enrollment_id"):
         manager.get_session_status("../escape")

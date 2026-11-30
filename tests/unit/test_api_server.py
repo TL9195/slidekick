@@ -338,8 +338,6 @@ def test_saved_bindings_are_loaded_when_slidekick_starts(tmp_path):
     assert adapter.calls == ["previous"]
 
 
-
-
 def _jpeg_b64() -> str:
     buf = io.BytesIO()
     Image.new("RGB", (96, 96), color=(10, 120, 220)).save(buf, format="JPEG")

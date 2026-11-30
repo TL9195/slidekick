@@ -47,7 +47,9 @@ class EnrollmentManager:
         with self._lock:
             safe_enrollment = _validate_safe_id(enrollment_id, "enrollment_id")
             if safe_enrollment in self._sessions:
-                raise ValueError(f"Enrollment session already exists: {safe_enrollment}")
+                raise ValueError(
+                    f"Enrollment session already exists: {safe_enrollment}"
+                )
 
             session_dir = self._session_dir(profile_id, safe_enrollment)
             session_dir.mkdir(parents=True, exist_ok=False)
@@ -148,7 +150,9 @@ class EnrollmentManager:
         with self._lock:
             record = self._require_record(enrollment_id)
             if record["status"] == "completed":
-                raise ValueError("Cannot cancel an already completed enrollment session")
+                raise ValueError(
+                    "Cannot cancel an already completed enrollment session"
+                )
 
             session_dir: Path = record["session_dir"]
             if session_dir.exists():

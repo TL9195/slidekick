@@ -30,7 +30,9 @@ def test_end_to_end_enrollment_to_grouped_dataset_and_training(
     tmp_path: Path, monkeypatch
 ) -> None:
     manager = EnrollmentManager(tmp_path / "enrollments")
-    manager.create_session("profile_1", "enroll_e2e_1", "peace_sign", target_per_stage=1)
+    manager.create_session(
+        "profile_1", "enroll_e2e_1", "peace_sign", target_per_stage=1
+    )
 
     img = _jpeg_b64()
     for idx, stage in enumerate(EnrollmentSession.STAGES):
@@ -126,7 +128,9 @@ def test_end_to_end_enrollment_to_grouped_dataset_and_training(
     )
     monkeypatch.setattr(
         "slidekick.recognition.training_pipeline.assess_candidate",
-        lambda **kwargs: type("Decision", (), {"accepted": False, "reasons": ["low recall"]})(),
+        lambda **kwargs: type(
+            "Decision", (), {"accepted": False, "reasons": ["low recall"]}
+        )(),
     )
 
     eval_res = TrainingJobClient().run_evaluated_pipeline(

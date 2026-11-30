@@ -638,7 +638,9 @@ def create_app(backend: Backend) -> Flask:
     @app.get("/api/enrollments/<enrollment_id>")
     def get_enrollment(enrollment_id: str):
         try:
-            status_payload = backend.enrollment_manager.get_session_status(enrollment_id)
+            status_payload = backend.enrollment_manager.get_session_status(
+                enrollment_id
+            )
             return jsonify(status_payload), 200
         except KeyError as exc:
             return jsonify(error=str(exc)), 404
@@ -697,7 +699,9 @@ def create_app(backend: Backend) -> Flask:
     @app.post("/api/enrollments/<enrollment_id>/cancel")
     def post_cancel_enrollment(enrollment_id: str):
         try:
-            res = backend.enrollment_manager.cancel_enrollment(enrollment_id=enrollment_id)
+            res = backend.enrollment_manager.cancel_enrollment(
+                enrollment_id=enrollment_id
+            )
             return jsonify(res), 200
         except KeyError as exc:
             return jsonify(error=str(exc)), 404
