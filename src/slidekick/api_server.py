@@ -22,6 +22,7 @@ from .command_policy import (
     validate_gesture_bindings,
 )
 from .contracts import SessionState
+from .enrollment_manager import EnrollmentManager
 from .gesture_profile import default_bindings, load_bindings, save_bindings
 from .profile_store import ProfileStore
 from .recognition.camera import list_cameras, resolve_camera
@@ -32,6 +33,8 @@ from .session_coordinator import (
     ProfileChangeError,
     SessionCoordinator,
 )
+from .training_job_client import TrainingJobClient
+from .training_job_manager import TrainingJobManager
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,10 @@ class Backend:
         camera_path: Path | None = None,
         profile_dir: Path | None = None,
         bindings_path: Path | None = None,
+        enrollment_manager: EnrollmentManager | None = None,
+        enrollment_dir: Path | None = None,
+        training_job_client: TrainingJobClient | None = None,
+        training_job_manager: TrainingJobManager | None = None,
     ) -> None:
         self.coordinator = coordinator
         self.profile_store = (
@@ -155,6 +162,26 @@ class Backend:
         self.last_gesture: dict[str, Any] | None = None
         self._gesture_id = 0
         self._lock = threading.Lock()
+        self.enrollment_manager = (
+            enrollment_manager
+            if enrollment_manager is not None
+            else EnrollmentManager(
+                enrollment_dir
+                if enrollment_dir is not None
+                else Path(".slidekick_enrollments")
+            )
+        )
+        self.training_job_client = (
+            training_job_client
+            if training_job_client is not None
+            else TrainingJobClient()
+        )
+        self.training_job_manager = (
+            training_job_manager
+            if training_job_manager is not None
+            else TrainingJobManager(self.training_job_client)
+        )
+        self.training_jobs: dict[str, dict[str, Any]] = {}
 
     @property
     def state(self):
@@ -585,6 +612,154 @@ def create_app(backend: Backend) -> Flask:
             return jsonify(backend.set_camera(request.get_json()))
         except CameraError as exc:
             return jsonify(error=str(exc)), 400
+
+    @app.post("/api/enrollments")
+    def post_enrollment():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Expected JSON object"), 400
+        profile_id = data.get("profile_id")
+        enrollment_id = data.get("enrollment_id")
+        gesture_name = data.get("gesture_name")
+        target_per_stage = data.get("target_per_stage", 8)
+        if not isinstance(target_per_stage, int) or isinstance(target_per_stage, bool):
+            return jsonify(error="target_per_stage must be an integer"), 400
+        try:
+            created = backend.enrollment_manager.create_session(
+                profile_id=profile_id,
+                enrollment_id=enrollment_id,
+                gesture_name=gesture_name,
+                target_per_stage=target_per_stage,
+            )
+            return jsonify(created), 201
+        except (ValueError, TypeError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.get("/api/enrollments/<enrollment_id>")
+    def get_enrollment(enrollment_id: str):
+        try:
+            status_payload = backend.enrollment_manager.get_session_status(enrollment_id)
+            return jsonify(status_payload), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/enrollments/<enrollment_id>/samples")
+    def post_enrollment_sample(enrollment_id: str):
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Expected JSON object"), 400
+        image_base64 = data.get("image_base64")
+        stage_id = data.get("stage_id")
+        capture_group_id = data.get("capture_group_id")
+        if (
+            not isinstance(image_base64, str)
+            or not isinstance(stage_id, str)
+            or not isinstance(capture_group_id, str)
+        ):
+            return (
+                jsonify(
+                    error="image_base64, stage_id, and capture_group_id must be strings"
+                ),
+                400,
+            )
+        try:
+            res = backend.enrollment_manager.submit_sample(
+                enrollment_id=enrollment_id,
+                image_base64=image_base64,
+                stage_id=stage_id,
+                capture_group_id=capture_group_id,
+            )
+            return jsonify(res), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/enrollments/<enrollment_id>/complete")
+    def post_complete_enrollment(enrollment_id: str):
+        data = request.get_json(silent=True)
+        prev_manifest = (
+            data.get("previous_manifest") if isinstance(data, dict) else None
+        )
+        try:
+            res = backend.enrollment_manager.complete_enrollment(
+                enrollment_id=enrollment_id,
+                previous_manifest=prev_manifest,
+            )
+            return jsonify(res), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/enrollments/<enrollment_id>/cancel")
+    def post_cancel_enrollment(enrollment_id: str):
+        try:
+            res = backend.enrollment_manager.cancel_enrollment(enrollment_id=enrollment_id)
+            return jsonify(res), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/api/training/jobs")
+    def post_training_job():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Expected JSON object"), 400
+        profile_id = data.get("profile_id")
+        dataset_dir = data.get("dataset_dir")
+        export_dir = data.get("export_dir")
+        job_id = data.get("job_id")
+        manifest_path = data.get("manifest_path")
+        run_async = data.get("run_async", True)
+        if (
+            not isinstance(profile_id, str)
+            or not isinstance(dataset_dir, str)
+            or not isinstance(export_dir, str)
+        ):
+            return (
+                jsonify(
+                    error="profile_id, dataset_dir, and export_dir must be strings"
+                ),
+                400,
+            )
+        if not isinstance(run_async, bool):
+            return jsonify(error="run_async must be a boolean"), 400
+        try:
+            job_record = backend.training_job_manager.submit_job(
+                profile_id=profile_id,
+                dataset_dir=dataset_dir,
+                export_dir=export_dir,
+                job_id=job_id if isinstance(job_id, str) else None,
+                manifest_path=manifest_path if isinstance(manifest_path, str) else None,
+                run_async=run_async,
+            )
+            with backend._lock:
+                backend.training_jobs[job_record["training_job_id"]] = job_record
+            return jsonify(job_record), 202 if run_async else 200
+        except (ValueError, TypeError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.get("/api/training/jobs/<job_id>")
+    def get_training_job(job_id: str):
+        try:
+            record = backend.training_job_manager.get_job(job_id)
+            return jsonify(record), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+
+    @app.post("/api/training/jobs/<job_id>/cancel")
+    def post_cancel_training_job(job_id: str):
+        try:
+            record = backend.training_job_manager.cancel_job(job_id)
+            return jsonify(record), 200
+        except KeyError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
 
     return app
 

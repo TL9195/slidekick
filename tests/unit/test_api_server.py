@@ -7,6 +7,17 @@ from slidekick.api_server import Backend, create_app
 from slidekick.gesture_command_controller import GestureCommandController
 from slidekick.session_coordinator import SessionCoordinator
 
+import base64
+import io
+from pathlib import Path
+from unittest.mock import Mock
+
+from PIL import Image
+
+from slidekick.enrollment_manager import EnrollmentManager
+from slidekick.gesture_enrollment import EnrollmentSession
+from slidekick.training_job_client import TrainingJobClient
+
 CALIBRATION = {
     "min_displacement": 0.12,
     "max_swipe_duration": 2.0,
@@ -328,3 +339,103 @@ def test_saved_bindings_are_loaded_when_slidekick_starts(tmp_path):
     post(restarted, "/api/session/start")
     assert swipe(backend)
     assert adapter.calls == ["previous"]
+
+
+
+
+def _jpeg_b64() -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", (96, 96), color=(10, 120, 220)).save(buf, format="JPEG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _make_enrollment_client(tmp_path: Path):
+    coordinator = SessionCoordinator(gestures=GestureCommandController(Adapter()))
+    manager = EnrollmentManager(tmp_path / "enrollments")
+    client_obj = TrainingJobClient()
+    backend = Backend(
+        coordinator=coordinator,
+        calibration_path=tmp_path / "calibration.json",
+        enrollment_manager=manager,
+        training_job_client=client_obj,
+    )
+    app = create_app(backend)
+    app.config["TESTING"] = True
+    return app.test_client(), backend
+
+
+def test_http_enrollment_lifecycle_and_manifest_export(tmp_path: Path):
+    client, _ = _make_enrollment_client(tmp_path)
+
+    res = post(
+        client,
+        "/api/enrollments",
+        {
+            "profile_id": "profile_1",
+            "enrollment_id": "enroll_http_1",
+            "gesture_name": "peace_sign",
+            "target_per_stage": 1,
+        },
+    )
+    assert res.status_code == 201
+
+    img = _jpeg_b64()
+    for idx, stage in enumerate(EnrollmentSession.STAGES):
+        s_res = post(
+            client,
+            "/api/enrollments/enroll_http_1/samples",
+            {
+                "image_base64": img,
+                "stage_id": stage,
+                "capture_group_id": f"grp_{idx}",
+            },
+        )
+        assert s_res.status_code == 200
+
+    status_res = client.get("/api/enrollments/enroll_http_1")
+    assert status_res.status_code == 200
+    assert status_res.json["total_samples"] == 8
+
+    done_res = post(
+        client,
+        "/api/enrollments/enroll_http_1/complete",
+        {},
+    )
+    assert done_res.status_code == 200
+    assert Path(done_res.json["manifest_file"]).exists()
+
+
+def test_http_training_job_submission_and_lookup(tmp_path: Path, monkeypatch):
+    client, backend = _make_enrollment_client(tmp_path)
+
+    dataset_dir = tmp_path / "dataset"
+    dataset_dir.mkdir()
+    export_dir = tmp_path / "export"
+
+    monkeypatch.setattr(
+        backend.training_job_manager._client,
+        "run_local_training_job",
+        lambda **kwargs: {
+            "status": "success",
+            "outcome": "ready",
+            "training_job_id": kwargs.get("job_id") or "job_http_1",
+            "profile_id": kwargs["profile_id"],
+            "artifact_ref": str(export_dir / "gesture_recognizer.task"),
+        },
+    )
+
+    res = post(
+        client,
+        "/api/training/jobs",
+        {
+            "profile_id": "profile_1",
+            "dataset_dir": str(dataset_dir),
+            "export_dir": str(export_dir),
+            "job_id": "job_http_1",
+        },
+    )
+    assert res.status_code == 202
+    assert res.json["training_job_id"] == "job_http_1"
+
+    get_res = client.get("/api/training/jobs/job_http_1")
+    assert get_res.status_code == 200

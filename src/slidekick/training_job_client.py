@@ -76,6 +76,7 @@ class TrainingJobClient:
         backup_path: str | Path,
         *,
         job_id: str | None = None,
+        manifest_path: str | Path | None = None,
         runner: Callable[[TrainingJob], TrainingRunResult] | None = None,
     ) -> dict:
         """Train, evaluate, check acceptance criteria, and activate if accepted."""
@@ -86,8 +87,9 @@ class TrainingJobClient:
             dataset_dir=Path(dataset_dir),
             export_dir=Path(export_dir),
         )
+        resolved_manifest = Path(manifest_path) if manifest_path is not None else None
         effective_runner = runner or (
-            lambda target_job: run_repo_wsl_training_job(target_job)
+            lambda target_job: run_repo_wsl_training_job(target_job, resolved_manifest)
         )
 
         try:
