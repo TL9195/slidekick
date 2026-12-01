@@ -24,6 +24,21 @@ _MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _MAX_IMAGE_DIMENSION = 4096
 
 
+def load_enrollment_manifest(manifest_path: str | Path) -> dict:
+    """Load and lightly verify an exported R04 enrollment manifest JSON file."""
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Enrollment manifest does not exist: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Enrollment manifest must be a JSON object")  # noqa: TRY004
+    if not isinstance(data.get("class_manifest"), list):
+        raise ValueError("Enrollment manifest must contain a class_manifest list")  # noqa: TRY004
+    if not isinstance(data.get("samples"), list):
+        raise ValueError("Enrollment manifest must contain a samples list")  # noqa: TRY004
+    return data
+
+
 class EnrollmentSession:
     """Collect staged JPEGs. R03 decides ML acceptance and split eligibility."""
 
