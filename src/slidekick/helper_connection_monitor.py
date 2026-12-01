@@ -1,7 +1,6 @@
 """Monitor connectivity to the native SlideKick helper."""
 
-from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from http.client import HTTPConnection, HTTPException
 
 from .security_logging import log_security_event
 
@@ -14,13 +13,31 @@ def check_helper_connection(
 ) -> bool:
     """Check helper reachability and report connection failures."""
 
-    try:
-        with urlopen(url, timeout=timeout) as response:
-            if response.status == 200:
-                return True
+    connection = None
 
-    except (HTTPError, URLError, OSError, TimeoutError):
+    try:
+        # Only the known local helper endpoint is permitted.
+        if url != HELPER_HEALTH_URL:
+            raise ValueError("Unsupported helper health endpoint")
+
+        connection = HTTPConnection(
+            host="127.0.0.1",
+            port=8000,
+            timeout=timeout,
+        )
+
+        connection.request("GET", "/health")
+        response = connection.getresponse()
+
+        if response.status == 200:
+            return True
+
+    except (ValueError, HTTPException, OSError, TimeoutError):
         pass
+
+    finally:
+        if connection is not None:
+            connection.close()
 
     log_security_event(
         event_type="helper_connection_failed",

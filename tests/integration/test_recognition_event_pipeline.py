@@ -181,6 +181,14 @@ def test_camera_static_gesture_dispatch_respects_configuration(
         lambda index: fake_camera,
     )
 
+    # Avoid loading MediaPipe's native image library in headless CI.
+    # Keep the real camera loop, classification, and arbitration.
+    monkeypatch.setattr(
+        camera_module,
+        "convert_frame_to_mediapipe",
+        lambda frame: (frame, object()),
+    )
+
     # Replace real MediaPipe inference with fixed predictions.
     monkeypatch.setattr(
         camera_module.mp.tasks.vision.GestureRecognizer,
