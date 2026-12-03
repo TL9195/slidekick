@@ -115,7 +115,7 @@ def test_adapter_failure_surfaces_and_next_gesture_recovers():
     session, adapter = make_system()
     session.start()
     adapter.should_fail = True
-    with pytest.raises(PresentationCommandError, match="simulated keyboard failure"):
+    with pytest.raises(PresentationCommandError, match="Presentation command failed"):
         session.handle_event(gesture("swipe_right"))
     assert session.last_error
     assert adapter.calls == []

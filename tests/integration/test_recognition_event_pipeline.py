@@ -1,10 +1,13 @@
 from collections import deque
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pytest
 
 from slidekick.gesture_command_controller import GestureCommandController
 from slidekick.presentation_adapter import PresentationAdapter
+from slidekick.recognition import camera as camera_module
 from slidekick.recognition.camera import emit_event, process_hand_detection
 from slidekick.recognition.events import create_gesture_event
 from slidekick.recognition.swipe_recognizer import (
@@ -119,3 +122,109 @@ def test_event_is_safe_when_no_handler_is_provided():
     )
 
     emit_event(gesture_event, None)
+
+
+@pytest.mark.parametrize("static_enabled", [True, False])
+def test_camera_static_gesture_dispatch_respects_configuration(
+    static_enabled,
+    monkeypatch,
+):
+    """Accepted static gestures are dispatched only when enabled."""
+
+    # Simulate a stationary hand with 21 MediaPipe landmarks.
+    hand_landmarks = [SimpleNamespace(x=0.5, y=0.5, z=0.0) for _ in range(21)]
+
+    # Simulate MediaPipe consistently recognizing a valid pinch.
+    recognition_result = SimpleNamespace(
+        hand_landmarks=[hand_landmarks],
+        gestures=[
+            [
+                SimpleNamespace(
+                    category_name="pinch",
+                    score=0.90,
+                )
+            ]
+        ],
+    )
+
+    # Simulate four camera frames spanning 700 ms.
+    # This is enough to satisfy the 400 ms static hold.
+    frame_times = [100.0, 100.2, 100.5, 100.7]
+
+    clock = {"time": 100.0, "frames": 0}
+
+    fake_camera = MagicMock()
+    fake_camera.isOpened.return_value = True
+
+    def read_frame():
+        frame_index = clock["frames"]
+        clock["time"] = frame_times[frame_index]
+        clock["frames"] += 1
+
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        return True, frame
+
+    fake_camera.read.side_effect = read_frame
+
+    # Mock the MediaPipe recognizer, not SlideKick's
+    # classification or arbitration logic.
+    fake_recognizer = MagicMock()
+    fake_recognizer.recognize_for_video.return_value = recognition_result
+
+    recognizer_context = MagicMock()
+    recognizer_context.__enter__.return_value = fake_recognizer
+
+    # Prevent access to a real webcam.
+    monkeypatch.setattr(
+        camera_module,
+        "open_camera",
+        lambda index: fake_camera,
+    )
+
+    # Avoid loading MediaPipe's native image library in headless CI.
+    # Keep the real camera loop, classification, and arbitration.
+    monkeypatch.setattr(
+        camera_module,
+        "convert_frame_to_mediapipe",
+        lambda frame: (frame, object()),
+    )
+
+    # Replace real MediaPipe inference with fixed predictions.
+    monkeypatch.setattr(
+        camera_module.mp.tasks.vision.GestureRecognizer,
+        "create_from_options",
+        lambda options: recognizer_context,
+    )
+
+    # Control elapsed time without waiting in real time.
+    monkeypatch.setattr(
+        camera_module.time,
+        "monotonic",
+        lambda: clock["time"],
+    )
+
+    received_events = []
+
+    # Execute the actual SlideKick camera processing loop.
+    camera_module.run_camera(
+        event_handler=received_events.append,
+        enable_static_events=static_enabled,
+        should_stop=lambda: clock["frames"] >= len(frame_times),
+        on_frame=lambda frame: None,
+    )
+
+    # Ignore landmark events; only inspect recognized gestures.
+    gesture_events = [
+        event for event in received_events if event["event_type"] == "gesture"
+    ]
+
+    pinch_events = [event for event in gesture_events if event["gesture"] == "pinch"]
+
+    if static_enabled:
+        assert len(pinch_events) == 1
+        assert pinch_events[0]["confidence"] == pytest.approx(0.90)
+    else:
+        assert pinch_events == []
+
+    # The camera must release resources after processing.
+    fake_camera.release.assert_called_once()

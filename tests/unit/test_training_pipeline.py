@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from slidekick.recognition.model_acceptance import AcceptanceCriteria
+from slidekick.recognition.model_activation import rollback_model
 from slidekick.recognition.model_evaluation import (
     PredictionSample,
     evaluate_predictions,
@@ -534,3 +535,94 @@ def test_pipeline_rejected_candidate_preserves_active_model(
 
     # The rejected candidate still exists for debugging.
     assert candidate_path.read_bytes() == b"new-candidate-model"
+
+
+def test_pipeline_activation_and_rollback_preserve_previous_model(
+    training_job: TrainingJob,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify real activation and rollback after successful training."""
+
+    from slidekick.recognition import model_activation, training_pipeline
+
+    candidate_path = training_job.export_dir / "gesture_recognizer.task"
+    evaluation_dir = training_job.export_dir / "partitions" / "test"
+
+    active_path = tmp_path / "active.task"
+    backup_path = tmp_path / "backup.task"
+
+    # Existing working model must survive the training process.
+    original_model = b"previous-working-model"
+    new_model = b"new-trained-model"
+
+    active_path.write_bytes(original_model)
+
+    # Simulate training producing a new model artifact.
+    def fake_runner(job):
+        evaluation_dir.mkdir(parents=True)
+        candidate_path.write_bytes(new_model)
+
+        return TrainingRunResult(
+            job_id=job.job_id,
+            profile_id=job.profile_id,
+            model_path=candidate_path,
+            stdout="Training completed",
+        )
+
+    # Simulate a successful independent evaluation.
+    # Use the real candidate hash to preserve artifact verification.
+    def fake_evaluation(model_path, evaluation_dir, labels):
+        assert model_path == candidate_path
+        assert labels == ["pinch", "thumbs_up", "none"]
+
+        return evaluated_candidate(
+            model_path,
+            accepted=True,
+        )
+
+    monkeypatch.setattr(
+        training_pipeline,
+        "evaluate_candidate_model",
+        fake_evaluation,
+    )
+
+    # Only mock MediaPipe model validation.
+    # Activation and rollback file operations remain real.
+    monkeypatch.setattr(
+        model_activation,
+        "validate_model",
+        lambda model_path: None,
+    )
+
+    # Execute the actual training pipeline.
+    result = run_training_pipeline(
+        job=training_job,
+        runner=fake_runner,
+        criteria=acceptance_criteria(),
+        new_gesture="thumbs_up",
+        existing_gestures=["pinch"],
+        active_path=active_path,
+        backup_path=backup_path,
+    )
+
+    # Verify the candidate replaced the active model.
+    assert result == active_path
+    assert active_path.read_bytes() == new_model
+
+    # Verify the previous working model was preserved.
+    assert backup_path.read_bytes() == original_model
+
+    # Verify the candidate artifact remains available.
+    assert candidate_path.read_bytes() == new_model
+
+    # Execute real rollback.
+    restored_path = rollback_model(
+        active_path=active_path,
+        backup_path=backup_path,
+    )
+
+    # Verify the original working model was restored.
+    assert restored_path == active_path
+    assert active_path.read_bytes() == original_model
+    assert backup_path.read_bytes() == original_model
