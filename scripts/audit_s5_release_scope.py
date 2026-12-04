@@ -38,9 +38,17 @@ def audit(path: Path, root: Path = ROOT) -> list[str]:
     for line, row in enumerate(rows, start=2):
         requirement = row["Requirement"].strip()
         if not requirement or requirement in seen:
-            problems.append(f"Line {line}: blank or duplicate requirement: {requirement!r}")
+            problems.append(
+                f"Line {line}: blank or duplicate requirement: {requirement!r}"
+            )
         seen.add(requirement)
-        for field in ("Feature", "Proposed owner", "Code status", "Test status", "Release decision"):
+        for field in (
+            "Feature",
+            "Proposed owner",
+            "Code status",
+            "Test status",
+            "Release decision",
+        ):
             if not row[field] or not row[field].strip():
                 problems.append(f"Line {line}: missing {field}")
         for field in ("Source", "Implementation files", "Automated test files"):
