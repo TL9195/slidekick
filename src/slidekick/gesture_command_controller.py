@@ -76,16 +76,21 @@ class GestureCommandController:
         if not is_profile_bindable(command):
             return False
 
-        commands = {
-            "next": self.adapter.next_slide,
-            "previous": self.adapter.previous_slide,
-            "pause": self.adapter.pause_presentation,
-            "resume": self.adapter.resume_presentation,
+        # Resolve only the requested method. Eager construction of a mapping of
+        # bound methods caused valid slide commands to fail when an unrelated
+        # adapter method was unavailable (e.g., a partial/native adapter).
+        command_methods = {
+            "next": "next_slide",
+            "previous": "previous_slide",
+            "pause": "pause_presentation",
+            "resume": "resume_presentation",
         }
-
-        action = commands.get(command)
-
-        if action is None:
+        method_name = command_methods.get(command)
+        if method_name is None:
             return False
-
-        return action()
+        action = getattr(self.adapter, method_name, None)
+        if not callable(action):
+            # The coordinator reports the unsuccessful command through the
+            # backend's presentation_error without crashing the camera loop.
+            return False
+        return action() is True
