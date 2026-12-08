@@ -434,3 +434,64 @@ def test_http_training_job_submission_and_lookup(tmp_path: Path, monkeypatch):
 
     get_res = client.get("/api/training/jobs/job_http_1")
     assert get_res.status_code == 200
+
+
+def test_binding_update_clears_stale_gesture_feedback(tmp_path):
+    client, backend, adapter, path = make_bindings_client(tmp_path)
+
+    assert post(client, "/api/session/start").status_code == 200
+    assert swipe(backend)
+    assert client.get("/api/session").json["last_gesture"]["gesture"] == "next"
+
+    response = put(client, "/api/bindings", {"bindings": SWAPPED})
+
+    assert response.status_code == 200
+    assert client.get("/api/session").json["last_gesture"] is None
+    assert json.loads(path.read_text())["bindings"] == SWAPPED
+
+    assert swipe(backend)
+    assert adapter.calls == ["next", "previous"]
+    assert client.get("/api/session").json["last_gesture"]["gesture"] == "previous"
+
+
+def test_binding_reset_clears_stale_gesture_feedback(tmp_path):
+    client, backend, adapter, path = make_bindings_client(tmp_path)
+
+    assert put(client, "/api/bindings", {"bindings": SWAPPED}).status_code == 200
+    assert post(client, "/api/session/start").status_code == 200
+    assert swipe(backend)
+    assert client.get("/api/session").json["last_gesture"]["gesture"] == "previous"
+
+    response = post(client, "/api/bindings/reset")
+
+    assert response.status_code == 200
+    assert client.get("/api/session").json["last_gesture"] is None
+    assert json.loads(path.read_text())["bindings"] == response.json["bindings"]
+
+    assert swipe(backend)
+    assert adapter.calls == ["previous", "next"]
+
+
+def test_invalid_binding_update_preserves_active_configuration(tmp_path):
+    client, backend, adapter, path = make_bindings_client(tmp_path)
+
+    assert put(client, "/api/bindings", {"bindings": SWAPPED}).status_code == 200
+    assert post(client, "/api/session/start").status_code == 200
+    assert swipe(backend)
+
+    previous_feedback = client.get("/api/session").json["last_gesture"]
+    previous_file = path.read_bytes()
+
+    response = put(
+        client,
+        "/api/bindings",
+        {"bindings": {"swipe_right": "end"}},
+    )
+
+    assert response.status_code == 400
+    assert client.get("/api/bindings").json["bindings"] == SWAPPED
+    assert client.get("/api/session").json["last_gesture"] == previous_feedback
+    assert path.read_bytes() == previous_file
+
+    assert swipe(backend)
+    assert adapter.calls == ["previous", "previous"]
