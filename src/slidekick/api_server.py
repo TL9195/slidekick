@@ -96,8 +96,8 @@ def load_calibration(path: Path | None) -> GestureCalibration:
     if path is None or not path.exists():
         return default
     try:
-        return parse_calibration(json.loads(path.read_text()), default)
-    except (OSError, json.JSONDecodeError, CalibrationError):
+        return parse_calibration(json.loads(path.read_text(encoding="utf-8")), default)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, CalibrationError):
         logger.warning("Ignoring unreadable calibration file %s", path, exc_info=True)
         return default
 
