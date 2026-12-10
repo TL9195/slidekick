@@ -9,10 +9,12 @@ it through the Vite dev server's /api proxy (frontend/vite.config.ts).
 import dataclasses
 import json
 import logging
+import os
 import threading
 import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from flask import Flask, Response, jsonify, request
 
@@ -68,12 +70,18 @@ def parse_calibration(data: Any, base: GestureCalibration) -> GestureCalibration
     """Apply the editable fields in data to base. Raises CalibrationError."""
     if not isinstance(data, dict) or set(data) != set(CALIBRATION_FIELDS):
         raise CalibrationError(f"Expected exactly these fields: {CALIBRATION_FIELDS}")
+
     for name, value in data.items():
         # bool is an int subclass, so reject it explicitly.
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise CalibrationError(f"{name} must be a number")
+
     try:
         return dataclasses.replace(base, **{k: float(v) for k, v in data.items()})
+    except OverflowError as exc:
+        raise CalibrationError(
+            "Calibration values must be within the supported numeric range."
+        ) from exc
     except ValueError as exc:
         raise CalibrationError(str(exc)) from exc
 
@@ -391,14 +399,29 @@ class Backend:
         return True
 
     def set_calibration(self, data: Any) -> GestureCalibration:
-        calibration = parse_calibration(data, self.calibration)
-        if self.calibration_path is not None:
-            self.calibration_path.parent.mkdir(parents=True, exist_ok=True)
-            self.calibration_path.write_text(
-                json.dumps(calibration_fields(calibration), indent=2)
-            )
-        self.calibration = calibration
-        return calibration
+        with self._lock:
+            calibration = parse_calibration(data, self.calibration)
+
+            if self.calibration_path is not None:
+                path = self.calibration_path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                temporary_path = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+
+                try:
+                    temporary_path.write_text(
+                        json.dumps(
+                            calibration_fields(calibration),
+                            indent=2,
+                            allow_nan=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_path, path)
+                finally:
+                    temporary_path.unlink(missing_ok=True)
+
+            self.calibration = calibration
+            return calibration
 
     def profiles(self) -> dict[str, Any]:
         with self._lock:
@@ -556,6 +579,9 @@ def create_app(backend: Backend) -> Flask:
             calibration = backend.set_calibration(request.get_json())
         except CalibrationError as exc:
             return jsonify(error=str(exc)), 400
+        except OSError:
+            logger.exception("Failed to persist calibration settings")
+            return jsonify(error="Unable to save calibration settings."), 500
         return jsonify(calibration_fields(calibration))
 
     @app.get("/api/profiles")
