@@ -85,3 +85,24 @@ def test_execute_command_native_execution_error(adapters, fake_pyautogui):
         assert result["error"] == "Native Execution Error"
         assert result["command"] == "next"
         assert result["message"] == "OS keyboard access denied"
+
+
+@pytest.mark.parametrize(
+    ("command", "method"),
+    [
+        ("next", "next_slide"),
+        ("previous", "previous_slide"),
+        ("pause", "pause_presentation"),
+        ("resume", "resume_presentation"),
+    ],
+)
+def test_execute_command_rejects_unsuccessful_adapter_result(adapters, command, method):
+    adapter = adapters.KeyboardPresentationAdapter()
+
+    with mock.patch.object(adapter, method, return_value=False) as mock_method:
+        result = adapter.execute_command(command)
+
+    mock_method.assert_called_once()
+    assert result["status"] == "error"
+    assert result["error"] == "Native Execution Error"
+    assert result["command"] == command
