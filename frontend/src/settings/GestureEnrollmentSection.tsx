@@ -185,7 +185,7 @@ function GestureEnrollmentSection() {
         {
           image_base64: imageBase64,
           stage_id: stageId,
-          capture_group_id: crypto.randomUUID()
+          capture_group_id: `group_${crypto.randomUUID().replace(/-/g, '')}`
         }
       )
 
@@ -234,9 +234,22 @@ function GestureEnrollmentSection() {
     })
   }
 
+  const stageOrder = [
+  'neutral',
+  'slight left tilt',
+  'slight right tilt',
+  'closer',
+  'farther',
+  'reposition',
+  'reform',
+  'final confirmation'
+  ]
   const stages = enrollment
-    ? Object.entries(enrollment.stage_counts)
-    : []
+  ? stageOrder.map(stage => [
+      stage,
+      enrollment.stage_counts[stage] ?? 0
+    ] as [string, number])
+  : []
 
   const allSamplesCollected = enrollment
     ? enrollment.progress.collected >= enrollment.progress.target_total
