@@ -97,13 +97,21 @@ class KeyboardPresentationAdapter(PresentationAdapter):
             }
 
         try:
-            action()
+            executed = action()
         except Exception as exc:  # noqa: BLE001
             return {
                 "status": "error",
                 "error": "Native Execution Error",
                 "command": normalized_command,
                 "message": str(exc),
+            }
+
+        if executed is not True:
+            return {
+                "status": "error",
+                "error": "Native Execution Error",
+                "command": normalized_command,
+                "message": "Presentation command was not executed.",
             }
 
         return {

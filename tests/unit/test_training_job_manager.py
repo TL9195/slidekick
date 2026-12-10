@@ -94,3 +94,62 @@ def test_running_job_cannot_be_cancelled(tmp_path: Path) -> None:
         manager.cancel_job("active_job")
 
     finish.set()
+
+
+@pytest.mark.parametrize("run_async", [False, True])
+def test_unexpected_training_failure_reaches_terminal_state(
+    tmp_path: Path, run_async: bool
+) -> None:
+    class FailingClient(TrainingJobClient):
+        def run_local_training_job(self, *args, **kwargs):
+            raise RuntimeError("Unexpected training failure")
+
+    manager = TrainingJobManager(client=FailingClient())
+
+    manager.submit_job(
+        profile_id="profile_1",
+        dataset_dir=tmp_path / "dataset",
+        export_dir=tmp_path / "export",
+        job_id="failed_job",
+        run_async=run_async,
+    )
+
+    deadline = time.monotonic() + 2.0
+
+    while time.monotonic() < deadline:
+        if manager.get_job("failed_job")["status"] == "error":
+            break
+        time.sleep(0.02)
+
+    final = manager.get_job("failed_job")
+
+    assert final["status"] == "error"
+    assert final["stage"] == "failed"
+    assert final["outcome"] == "failed"
+    assert final["artifact_ref"] is None
+    assert final["error"]
+
+
+def test_failed_training_preserves_existing_active_model(
+    tmp_path: Path,
+) -> None:
+    active_model = tmp_path / "active.task"
+    active_model.write_bytes(b"existing-active-model")
+
+    class FailingClient(TrainingJobClient):
+        def run_local_training_job(self, *args, **kwargs):
+            raise RuntimeError("Training failed")
+
+    manager = TrainingJobManager(client=FailingClient())
+
+    result = manager.submit_job(
+        profile_id="profile_1",
+        dataset_dir=tmp_path / "dataset",
+        export_dir=tmp_path / "export",
+        job_id="model_failure",
+        run_async=False,
+    )
+
+    assert result["status"] == "error"
+    assert result["artifact_ref"] is None
+    assert active_model.read_bytes() == b"existing-active-model"

@@ -88,3 +88,29 @@ def test_unsupported_route_rejection():
         response = client.post("/random_unsupported_hacker_route")
 
     assert response.status_code == 404  # Not Found
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "method", "command"),
+    [
+        ("/next", "next_slide", "next"),
+        ("/previous", "previous_slide", "previous"),
+        ("/pause", "pause_presentation", "pause"),
+        ("/resume", "resume_presentation", "resume"),
+    ],
+)
+def test_helper_reports_unsuccessful_adapter_execution(endpoint, method, command):
+    with (
+        app.test_client() as client,
+        patch(
+            f"windows_helper.adapter.{method}",
+            return_value=False,
+        ) as mock_method,
+    ):
+        response = client.post(endpoint)
+
+    mock_method.assert_called_once()
+    assert response.status_code == 500
+    assert response.json["status"] == "error"
+    assert response.json["error"] == "Native Execution Error"
+    assert response.json["command"] == command

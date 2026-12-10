@@ -453,17 +453,21 @@ class Backend:
             return dict(self.coordinator.gestures.gesture_bindings)
 
     def set_bindings(self, bindings: Any) -> dict[str, str]:
-        """Validate, save, and apply the bindings right away. Raises
-        InvalidGestureBindingError, changing nothing, if the policy rejects them.
+        """Validate, save, and apply bindings as a synchronized update.
+
+        Rejected bindings preserve the previous configuration and feedback.
+        Successful updates clear stale gesture feedback.
         """
-        if self.bindings_path is not None:
-            validated = save_bindings(self.bindings_path, bindings)
-        else:
-            validated = validate_gesture_bindings(bindings)
-        # The camera loop reads the bindings on every gesture.
         with self._lock:
+            if self.bindings_path is not None:
+                validated = save_bindings(self.bindings_path, bindings)
+            else:
+                validated = validate_gesture_bindings(bindings)
+
             self.coordinator.gestures.set_gesture_bindings(validated)
             self.coordinator.profile_name = None
+            self.last_gesture = None
+
         return validated
 
     def reset_bindings(self) -> dict[str, str]:
