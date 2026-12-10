@@ -61,7 +61,14 @@ def locked_packages() -> dict[str, str]:
 def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 60):
     # Callers inspect returncode themselves, so a failing command isn't an error.
     return subprocess.run(
-        cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
+        cmd,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
     )
 
 
