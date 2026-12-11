@@ -121,7 +121,7 @@ Every setting is optional. To override one, copy `.env.example` to `.env`. Real 
 | --- | --- | --- |
 | `SLIDEKICK_ENV` | `development` | `development`, `test`, `production` |
 | `SLIDEKICK_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
-| `SLIDEKICK_MODEL_PATH` | `models/gesture_recognizer.task` | Path relative to the repo root |
+| `SLIDEKICK_MODEL_PATH` | `models/custom_gesture.task` | Absolute path or path relative to the repo root |
 | `SLIDEKICK_CAMERA_INDEX` | `0` | `0`, `1`, `2`, ... (Linux, or Windows without `cv2-enumerate-cameras`; macOS and Windows use the dashboard's camera picker) |
 | `SLIDEKICK_CAMERA_BACKEND` | `avfoundation` (macOS), `msmf` (Windows), `v4l2` (Linux) | That OS's default, `any`, or `dshow` on Windows |
 
