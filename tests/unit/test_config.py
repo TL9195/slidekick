@@ -32,7 +32,7 @@ def test_defaults():
     assert settings.app_env == "development"
     assert settings.log_level == "INFO"
     assert settings.camera_index == 0
-    assert settings.model_path == ROOT / "models" / "gesture_recognizer.task"
+    assert settings.model_path == ROOT / "models" / "custom_gesture.task"
 
 
 def test_env_file_overrides_defaults(tmp_path):

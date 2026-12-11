@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cv2  # OpenCV for webcam capture and frame processing
 import mediapipe as mp  # MediaPipe for hand detection and tracking
 
-from ..config import load_settings
+from ..config import ROOT, load_settings
 from .events import create_gesture_event, create_landmark_event
 from .gesture_arbitration import (
     GestureArbitrationState,
@@ -45,9 +45,8 @@ from .swipe_recognizer import (
 # 2. CAMERA AND RECOGNITION CONFIGURATION
 # ============================================================
 
-# Path to the MediaPipe Gesture Recognizer task model.
-MODEL_PATH = "models/gesture_recognizer.task"
-CUSTOM_MODEL_PATH = "models/custom_gesture.task"
+# Bundled recovery model used if the configured gesture model cannot load.
+FALLBACK_MODEL_PATH = ROOT / "models" / "gesture_recognizer.task"
 
 # Initial dimensions of the SlideKick camera preview window.
 WINDOW_WIDTH = 960
@@ -278,7 +277,9 @@ def create_recognizer_options(model_path: str | None = None):
     # consecutive frames rather than processing isolated images.
     options = mp.tasks.vision.GestureRecognizerOptions(
         base_options=mp.tasks.BaseOptions(
-            model_asset_path=(CUSTOM_MODEL_PATH if model_path is None else model_path),
+            model_asset_path=str(load_settings().model_path)
+            if model_path is None
+            else model_path,
         ),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
         num_hands=1,
@@ -291,10 +292,10 @@ def create_recognizer_options(model_path: str | None = None):
 
 
 def create_runtime_recognizer():
-    """Prefer the custom model and recover with the default model."""
+    """Prefer the configured model and recover with the bundled default model."""
     try:
         return mp.tasks.vision.GestureRecognizer.create_from_options(
-            create_recognizer_options(CUSTOM_MODEL_PATH)
+            create_recognizer_options()
         )
     except (OSError, RuntimeError, ValueError) as exc:
         print(
@@ -304,7 +305,7 @@ def create_runtime_recognizer():
 
     try:
         return mp.tasks.vision.GestureRecognizer.create_from_options(
-            create_recognizer_options(MODEL_PATH)
+            create_recognizer_options(str(FALLBACK_MODEL_PATH))
         )
     except (OSError, RuntimeError, ValueError) as exc:
         raise RuntimeError(f"Could not initialize gesture recognizer: {exc}") from exc

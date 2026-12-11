@@ -2,11 +2,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from slidekick.config import ROOT
 from slidekick.recognition import camera as camera_module
 
 
 @pytest.fixture
 def runtime(monkeypatch):
+    monkeypatch.setenv("SLIDEKICK_MODEL_PATH", "models/selected.task")
     capture = MagicMock()
     capture.isOpened.return_value = True
 
@@ -46,7 +48,7 @@ def test_valid_custom_model_is_preferred(runtime):
 
     run_session(ready)
 
-    assert loaded_paths(factory) == [camera_module.CUSTOM_MODEL_PATH]
+    assert loaded_paths(factory) == [str(ROOT / "models" / "selected.task")]
     ready.assert_called_once()
     capture.release.assert_called_once()
     executor.shutdown.assert_called_once()
@@ -67,8 +69,8 @@ def test_custom_model_failure_uses_default(runtime, failure):
     run_session(ready)
 
     assert loaded_paths(factory) == [
-        camera_module.CUSTOM_MODEL_PATH,
-        camera_module.MODEL_PATH,
+        str(ROOT / "models" / "selected.task"),
+        str(ROOT / "models" / "gesture_recognizer.task"),
     ]
     ready.assert_called_once()
     capture.release.assert_called_once()
@@ -85,8 +87,8 @@ def test_both_models_fail_safely(runtime, capsys):
     run_session(ready)
 
     assert loaded_paths(factory) == [
-        camera_module.CUSTOM_MODEL_PATH,
-        camera_module.MODEL_PATH,
+        str(ROOT / "models" / "selected.task"),
+        str(ROOT / "models" / "gesture_recognizer.task"),
     ]
     ready.assert_not_called()
     capture.release.assert_called_once()

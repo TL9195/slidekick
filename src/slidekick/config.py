@@ -101,9 +101,7 @@ def load_settings(
 
     # Relative paths are resolved from the repo root, so they work from any
     # directory and with either slash direction on Windows.
-    model_path = ROOT / values.get(
-        "SLIDEKICK_MODEL_PATH", "models/gesture_recognizer.task"
-    )
+    model_path = ROOT / values.get("SLIDEKICK_MODEL_PATH", "models/custom_gesture.task")
 
     if problems:
         raise ConfigError("\n".join(problems))
