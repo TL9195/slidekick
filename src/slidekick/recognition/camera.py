@@ -271,13 +271,15 @@ def open_with_frame(index, open_camera=open_camera, timeout=SWAP_FRAME_TIMEOUT):
     return None
 
 
-def create_recognizer_options():
+def create_recognizer_options(model_path: str | None = None):
     """Configure the MediaPipe Gesture Recognizer."""
 
     # VIDEO mode allows MediaPipe to track hands across
     # consecutive frames rather than processing isolated images.
     options = mp.tasks.vision.GestureRecognizerOptions(
-        base_options=mp.tasks.BaseOptions(model_asset_path=CUSTOM_MODEL_PATH),
+        base_options=mp.tasks.BaseOptions(
+            model_asset_path=(CUSTOM_MODEL_PATH if model_path is None else model_path),
+        ),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
         num_hands=1,
         min_hand_detection_confidence=HAND_DETECTION_CONFIDENCE,
@@ -286,6 +288,26 @@ def create_recognizer_options():
     )
 
     return options
+
+
+def create_runtime_recognizer():
+    """Prefer the custom model and recover with the default model."""
+    try:
+        return mp.tasks.vision.GestureRecognizer.create_from_options(
+            create_recognizer_options(CUSTOM_MODEL_PATH)
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(
+            f"Warning: Custom gesture model unavailable ({exc}). "
+            "Falling back to the default model."
+        )
+
+    try:
+        return mp.tasks.vision.GestureRecognizer.create_from_options(
+            create_recognizer_options(MODEL_PATH)
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError(f"Could not initialize gesture recognizer: {exc}") from exc
 
 
 def convert_frame_to_mediapipe(frame):
@@ -635,9 +657,6 @@ def run_camera(
     switcher = ThreadPoolExecutor(max_workers=1)
     pending = None
 
-    # Configure the MediaPipe Gesture Recognizer.
-    options = create_recognizer_options()
-
     # Resolve the recognition calibration once per camera session.
     # The UI or session manager may supply a custom configuration.
     if calibration is None:
@@ -703,8 +722,18 @@ def run_camera(
     # E. Start the MediaPipe recognition session
     # --------------------------------------------------------
 
-    # Create the recognizer with the configured task model.
-    with mp.tasks.vision.GestureRecognizer.create_from_options(options) as recognizer:
+    # Recover from an unavailable custom model before starting the session.
+    try:
+        runtime_recognizer = create_runtime_recognizer()
+    except RuntimeError as exc:
+        print(f"Error: {exc}")
+        camera.release()
+        switcher.shutdown()
+        if window_name is not None:
+            close_camera_windows()
+        return
+
+    with runtime_recognizer as recognizer:
         # MediaPipe VIDEO mode requires increasing timestamps.
         last_frame_time_stamp_ms = -1
 
