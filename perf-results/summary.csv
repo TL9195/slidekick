@@ -1,2 +1,4 @@
 timestamp,test,n,median_ms,p95_ms,min_ms,max_ms,details,note,commit,python,os,raw_csv
 2026-10-15_194402,end_to_end_slide_latency,18,34.873,52.173,16.906,53.105,warmup=2 screen_poll=17.0ms,,e5b7b42,3.11.17,macOS-26.6.2-arm64-arm-64bit,2026-10-15_194402_end_to_end_slide_latency.csv
+2026-12-10_162114,end_to_end_slide_latency,18,40.605,43.718,26.225,53.899,warmup=2 screen_poll=13.7ms,,9f00845,3.11.9,Windows-10-10.0.26300-SP0,2026-12-10_162114_end_to_end_slide_latency.csv
+2026-12-10_162415,end_to_end_slide_latency,18,13.313,28.621,9.669,29.348,warmup=2 screen_poll=13.7ms,,9f00845,3.11.9,Windows-10-10.0.26300-SP0,2026-12-10_162415_end_to_end_slide_latency.csv

@@ -98,7 +98,7 @@ def test_end_to_end_slide_latency(monkeypatch):
         time.sleep(1)
 
     rows = []
-    with mss.mss() as sct:
+    with mss.MSS() as sct:
         watcher = ScreenWatcher(sct)
         for i in range(TRIALS):
             command, x_positions = FIXTURE_SWIPES[i % 2]
