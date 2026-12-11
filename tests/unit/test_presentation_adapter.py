@@ -106,3 +106,20 @@ def test_execute_command_rejects_unsuccessful_adapter_result(adapters, command, 
     assert result["status"] == "error"
     assert result["error"] == "Native Execution Error"
     assert result["command"] == command
+
+
+@pytest.mark.parametrize(
+    "invalid_command",
+    ["swipe_up", "swipe_down", "nextt", "previouss", "", None],
+)
+def test_invalid_navigation_command_does_not_press_key(
+    adapters, fake_pyautogui, invalid_command
+):
+    """SCRUM-244: Rejected commands must not trigger keyboard input."""
+    adapter = adapters.KeyboardPresentationAdapter()
+
+    result = adapter.execute_command(invalid_command)
+
+    assert result["status"] == "error"
+    assert result["error"] == "Invalid Command"
+    fake_pyautogui.press.assert_not_called()
