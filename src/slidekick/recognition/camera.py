@@ -70,7 +70,7 @@ SWAP_FRAME_TIMEOUT = 2.5
 HAND_LOSS_GRACE_FRAMES = 8
 
 # Maximum number of hand positions stored for swipe recognition.
-POSITION_HISTORY_SIZE = 45
+POSITION_HISTORY_SIZE = 240
 
 # MediaPipe's hand detection and tracking confidence thresholds.
 HAND_DETECTION_CONFIDENCE = 0.40

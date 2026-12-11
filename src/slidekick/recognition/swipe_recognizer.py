@@ -274,34 +274,32 @@ def is_hand_stationary(
     position_history: deque[tuple[float, float, float]],
     calibration: GestureCalibration | None = None,
 ) -> bool:
-    """Check whether the latest two positions show minimal movement."""
+    """Detect stationary samples using elapsed frame time.
+
+    Preserve the original threshold at 30 FPS or below,
+    and scale it for higher frame rates.
+    """
     if calibration is None:
         calibration = GestureCalibration()
-    """Check whether the latest two positions show minimal movement.
 
-    This check is used while GESTURE_READY to prevent stationary
-    samples from accumulating in the swipe history.
-
-    Re-arming uses a separate position-anchor check so that slow,
-    continuous movement cannot satisfy the stationary timer.
-    """
     if len(position_history) < 2:
         return False
 
-    # History samples contain (timestamp, x, y).
-    previous_x = position_history[-2][1]
-    previous_y = position_history[-2][2]
+    previous_time, previous_x, previous_y = position_history[-2]
+    current_time, current_x, current_y = position_history[-1]
 
-    current_x = position_history[-1][1]
-    current_y = position_history[-1][2]
+    elapsed = current_time - previous_time
+
+    if elapsed <= 0:
+        return True
 
     movement_x = abs(current_x - previous_x)
     movement_y = abs(current_y - previous_y)
 
-    return (
-        movement_x <= calibration.stationary_threshold
-        and movement_y <= calibration.stationary_threshold
-    )
+    reference_fps = 30.0
+    threshold = calibration.stationary_threshold * min(elapsed * reference_fps, 1.0)
+
+    return movement_x <= threshold and movement_y <= threshold
 
 
 # ============================================================
@@ -407,6 +405,14 @@ def detect_swipe(
 
         position_history.clear()
         position_history.append(latest_position)
+
+    # Discard samples outside the configured swipe duration.
+    # The bounded deque also limits memory usage.
+    while (
+        len(position_history) > 1
+        and current_time - position_history[0][0] > calibration.max_swipe_duration
+    ):
+        position_history.popleft()
 
     # At least two positions are required to measure movement.
     if len(position_history) <= 1:

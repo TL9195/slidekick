@@ -92,7 +92,7 @@ class Pipeline:
         self.clock = clock
         self.controller = GestureCommandController(adapter=adapter)
         self.frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        self.position_history = deque(maxlen=45)
+        self.position_history = deque(maxlen=camera.POSITION_HISTORY_SIZE)
         self.gesture_state = GestureRecognitionState()
         self.missed_hand_frames = 0
 
