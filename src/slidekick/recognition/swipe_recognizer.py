@@ -4,8 +4,9 @@ The recognizer tracks MediaPipe hand landmarks, evaluates swipe
 candidates, and prevents duplicate detections until the hand settles.
 """
 
+import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum, auto
 
 from .events import create_gesture_event
@@ -114,6 +115,12 @@ class GestureCalibration:
 
     def __post_init__(self):
         """Validate calibration settings before they are used."""
+
+        # Reject non-finite calibration values before range validation.
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if not math.isfinite(value):
+                raise ValueError(f"{field.name} must be a finite number.")
 
         # Displacement thresholds must be ordered correctly.
         if not 0 <= self.min_displacement < self.ideal_displacement:

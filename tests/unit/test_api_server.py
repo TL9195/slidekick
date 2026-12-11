@@ -436,6 +436,92 @@ def test_http_training_job_submission_and_lookup(tmp_path: Path, monkeypatch):
     assert get_res.status_code == 200
 
 
+def test_calibration_rejects_non_finite_and_oversized_values(tmp_path):
+    client, backend, _ = make_client(tmp_path)
+    original = backend.calibration
+
+    cases = [
+        ("swipe_cooldown", float("nan")),
+        ("swipe_cooldown", float("inf")),
+        ("swipe_cooldown", float("-inf")),
+        ("max_swipe_duration", float("inf")),
+        ("confidence_threshold", float("nan")),
+        ("swipe_cooldown", 10**400),
+    ]
+
+    for field, value in cases:
+        response = client.put(
+            "/api/calibration",
+            json={**CALIBRATION, field: value},
+        )
+
+        assert response.status_code == 400
+        assert "error" in response.json
+        assert backend.calibration == original
+        assert not (tmp_path / "calibration.json").exists()
+
+
+def test_calibration_storage_failure_preserves_existing_settings(tmp_path, monkeypatch):
+    client, backend, _ = make_client(tmp_path)
+    saved_file = tmp_path / "calibration.json"
+
+    response = client.put("/api/calibration", json=CALIBRATION)
+    assert response.status_code == 200
+
+    original_file = saved_file.read_bytes()
+    original_memory = backend.calibration
+
+    def fail_replace(*args, **kwargs):
+        raise OSError("Simulated storage failure")
+
+    monkeypatch.setattr("slidekick.api_server.os.replace", fail_replace)
+
+    response = client.put(
+        "/api/calibration",
+        json={**CALIBRATION, "confidence_threshold": 0.75},
+    )
+
+    assert response.status_code == 500
+    assert response.json == {"error": "Unable to save calibration settings."}
+    assert saved_file.read_bytes() == original_file
+    assert backend.calibration == original_memory
+    assert client.get("/api/calibration").json == CALIBRATION
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_calibration_concurrent_updates_remain_consistent(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client, backend, _ = make_client(tmp_path)
+    app = create_app(backend)
+
+    settings = [
+        {**CALIBRATION, "confidence_threshold": (50 + i) / 100} for i in range(20)
+    ]
+
+    def update_calibration(data):
+        with app.test_client() as worker:
+            response = worker.put("/api/calibration", json=data)
+            return response.status_code, response.json
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(update_calibration, settings))
+
+    assert all(status == 200 for status, _ in results)
+
+    for (_, body), expected in zip(results, settings):
+        assert body == expected
+
+    saved = json.loads((tmp_path / "calibration.json").read_text(encoding="utf-8"))
+
+    assert saved == client.get("/api/calibration").json
+    assert saved in settings
+    assert not list(tmp_path.glob("*.tmp"))
+
+    restarted_client, _, _ = make_client(tmp_path)
+    assert restarted_client.get("/api/calibration").json == saved
+
+
 def test_binding_update_clears_stale_gesture_feedback(tmp_path):
     client, backend, adapter, path = make_bindings_client(tmp_path)
 
@@ -495,3 +581,50 @@ def test_invalid_binding_update_preserves_active_configuration(tmp_path):
 
     assert swipe(backend)
     assert adapter.calls == ["previous", "previous"]
+
+
+def test_calibration_recovers_from_corrupted_configuration(tmp_path):
+    defaults = {
+        "min_displacement": 0.1,
+        "max_swipe_duration": 1.75,
+        "confidence_threshold": 0.55,
+        "swipe_cooldown": 1.5,
+    }
+
+    cases = [
+        ("Missing file", None),
+        ("Empty file", ""),
+        ("Malformed JSON", '{"invalid":'),
+        ("Missing fields", '{"swipe_cooldown": 1.5}'),
+        ("Invalid range", json.dumps({**CALIBRATION, "swipe_cooldown": -1})),
+        ("NaN", json.dumps({**CALIBRATION, "swipe_cooldown": float("nan")})),
+        ("Infinity", json.dumps({**CALIBRATION, "swipe_cooldown": float("inf")})),
+        ("Invalid type", json.dumps({**CALIBRATION, "swipe_cooldown": "invalid"})),
+        ("Invalid UTF-8", b"\xff\xfe\xff"),
+        ("Oversized integer", json.dumps({**CALIBRATION, "swipe_cooldown": 10**400})),
+    ]
+
+    for index, (name, content) in enumerate(cases):
+        case_path = tmp_path / str(index)
+        case_path.mkdir()
+        saved_file = case_path / "calibration.json"
+
+        if isinstance(content, bytes):
+            saved_file.write_bytes(content)
+        elif content is not None:
+            saved_file.write_text(content, encoding="utf-8")
+
+        client, _, _ = make_client(case_path)
+        response = client.get("/api/calibration")
+
+        assert response.status_code == 200, name
+        assert response.json == defaults, name
+
+        # Verify that valid settings can be saved after recovery.
+        response = client.put("/api/calibration", json=CALIBRATION)
+
+        assert response.status_code == 200, name
+        assert json.loads(saved_file.read_text(encoding="utf-8")) == CALIBRATION, name
+
+        restarted_client, _, _ = make_client(case_path)
+        assert restarted_client.get("/api/calibration").json == CALIBRATION, name
